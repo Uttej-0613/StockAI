@@ -29,7 +29,7 @@ async def api_key_guard(request: Request, call_next):
         return JSONResponse(status_code=503, content={"detail": "Service authentication is not configured."})
     if current.api_key and request.url.path not in {"/api/v1/health", "/api/v1/ready"}:
         supplied = request.headers.get("X-API-Key", "")
-        if not hmac.compare_digest(supplied, current.api_key):
+        if not hmac.compare_digest(supplied.encode("utf-8"), current.api_key.encode("utf-8")):
             return JSONResponse(status_code=401, content={"detail": "A valid API key is required."})
     return await call_next(request)
 
@@ -109,3 +109,4 @@ def delete_watchlist(symbol: str):
 @app.get("/")
 def dashboard():
     return FileResponse(Path(__file__).resolve().parent.parent / "frontend" / "index.html")
+
