@@ -7,7 +7,9 @@ def _rsi(close: pd.Series, period: int = 14) -> pd.Series:
     gain = delta.clip(lower=0).ewm(alpha=1/period, min_periods=period, adjust=False).mean()
     loss = (-delta.clip(upper=0)).ewm(alpha=1/period, min_periods=period, adjust=False).mean()
     rs = gain / loss.replace(0, float("nan"))
-    return 100 - (100 / (1 + rs))
+    rsi = 100 - (100 / (1 + rs))
+    # Zero loss with positive gain is an RSI of 100; flat history is neutral.
+    return rsi.mask((loss == 0) & (gain > 0), 100.0).mask((loss == 0) & (gain == 0), 50.0)
 
 def get_market_snapshot(symbol: str, period: str = "6mo") -> dict:
     clean = symbol.strip().upper()
@@ -55,3 +57,4 @@ def get_market_snapshot(symbol: str, period: str = "6mo") -> dict:
         "as_of_utc": datetime.now(timezone.utc).isoformat(),
         "source": "Yahoo Finance via yfinance"
     }
+

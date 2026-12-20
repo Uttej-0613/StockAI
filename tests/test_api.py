@@ -49,3 +49,11 @@ def test_document_upload_size_is_bounded(monkeypatch, tmp_path):
             files={"file": ("notes.txt", b"x" * 1025, "text/plain")},
         )
         assert response.status_code == 413
+
+
+def test_non_ascii_bad_key_returns_401(monkeypatch, tmp_path):
+    settings = _test_settings(tmp_path, api_key="test-secret")
+    monkeypatch.setattr(main, "get_settings", lambda: settings)
+    monkeypatch.setattr(storage, "get_settings", lambda: settings)
+    with TestClient(app) as client:
+        assert client.get("/api/v1/watchlist", headers={"X-API-Key": b"\xe9"}).status_code == 401
