@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: stockai-fictional-demo
+    runtime: docker
+    plan: free
+    branch: deployment-demo
+    dockerfilePath: ./Dockerfile.demo
+    healthCheckPath: /api/v1/health
+    autoDeployTrigger: "off"
