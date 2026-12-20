@@ -75,3 +75,15 @@ MIT.
 For a protected API deployment, set `ENVIRONMENT=production` and configure a strong `STOCKAI_API_KEY`. Protected API routes require the `X-API-Key` header; liveness and readiness endpoints remain public. Do not embed this shared key in browser JavaScript. Put the dashboard and API behind a trusted identity-aware reverse proxy, terminate TLS there, and add rate limiting and request quotas.
 
 The API-key option is a single shared credential, not user authentication or tenant isolation. The default SQLite database is suitable for a single-instance portfolio deployment, not a horizontally scaled multi-user service. Before public multi-user use, add per-user authorization, tenant-scoped document access, managed database/storage with backups, secret management, monitoring/alerts, and a tested deployment/rollback process. Market data is supplied by yfinance and has no availability or freshness SLA. Validate all financial answers against a labelled evaluation set before relying on them.
+
+
+## Public Render guest mode
+
+The hosted entrypoint uses `uvicorn render_app:app`: no login, secure guest cookie,
+temporary isolated SQLite databases, a 30-minute idle expiry, and limits of
+16 active workspaces, 5 documents, 5 MB per upload, 50 PDF pages,
+400,000 characters of indexed text, 25 watchlist entries, and 45 requests/minute
+per guest. Free hosting can sleep or restart and guest state is disposable.
+No paid OpenAI inference or embeddings are invoked in guest mode, regardless of
+environment variables. The local authenticated API still supports provider keys.
+Never upload confidential or irreplaceable documents to a public demo.

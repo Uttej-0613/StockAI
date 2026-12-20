@@ -2,12 +2,18 @@ import json
 import sqlite3
 from pathlib import Path
 from typing import Any
-from backend.config import get_settings
+from backend.config import get_settings, public_render, guest_db
 
 def connect() -> sqlite3.Connection:
     settings = get_settings()
-    settings.ensure_data_dir()
-    db = sqlite3.connect(Path(settings.database_path).expanduser(), timeout=20)
+    if public_render.get():
+        path = guest_db.get()
+        if path is None:
+            raise RuntimeError("Guest database not bound")
+    else:
+        settings.ensure_data_dir()
+        path = Path(settings.database_path).expanduser()
+    db = sqlite3.connect(path, timeout=20)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA foreign_keys=ON")

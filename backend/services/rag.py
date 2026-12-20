@@ -6,8 +6,8 @@ from collections import Counter
 from typing import Any
 import numpy as np
 from openai import OpenAI
-from backend.config import get_settings
-from backend.services.storage import get_chunks, save_document
+from backend.config import get_settings, public_render
+from backend.services.storage import get_chunks, save_document, list_documents
 
 def _extract_text(filename: str, payload: bytes) -> str:
     suffix = filename.lower().rsplit(".", 1)[-1] if "." in filename else ""
@@ -17,6 +17,17 @@ def _extract_text(filename: str, payload: bytes) -> str:
         except ImportError as exc:
             raise ValueError("PDF support is unavailable. Install pypdf.") from exc
         reader = PdfReader(io.BytesIO(payload))
+        if public_render.get() and len(reader.pages) > 50:
+            raise ValueError("Guest PDF limit: 50 pages.")
+        if public_render.get():
+            parts, size = [], 0
+            for page in reader.pages:
+                part = page.extract_text() or ""
+                size += len(part)
+                if size > 200_000:
+                    raise ValueError("Guest document text limit: 200,000 characters.")
+                parts.append(part)
+            return "\n".join(parts)
         return "\n".join(page.extract_text() or "" for page in reader.pages)
     if suffix in {"txt", "md", "csv"}:
         return payload.decode("utf-8-sig", errors="replace")
@@ -39,12 +50,22 @@ def _chunk(text: str, size: int = 1100, overlap: int = 180) -> list[str]:
     return chunks
 
 def _client() -> OpenAI | None:
+    # Never use an owner/provider key in the anonymous free demo.
+    if public_render.get():
+        return None
     key = get_settings().openai_api_key
     return OpenAI(api_key=key) if key else None
 
 def ingest(filename: str, payload: bytes) -> dict[str, Any]:
     text = _extract_text(filename, payload)
+    if public_render.get():
+        if len(list_documents()) >= 5:
+            raise ValueError("Guest limit: five documents per session.")
+        if len(text) > 200_000 or sum(len(r["content"]) for r in get_chunks()) + len(text) > 400_000:
+            raise ValueError("Guest document text limit reached.")
     pieces = _chunk(text)
+    if public_render.get() and len(pieces) > 100:
+        raise ValueError("Guest document chunk limit reached.")
     if not pieces:
         raise ValueError("No extractable text was found in this document.")
     digest = hashlib.sha256(payload).hexdigest()
@@ -117,7 +138,7 @@ def answer(question: str, symbol: str | None = None, market: dict | None = None,
     evidence = retrieve(question, top_k)
     client = _client()
     if not client:
-        return {"answer": "LLM generation is disabled because OPENAI_API_KEY is not configured. Retrieved evidence is shown below; no generated answer has been fabricated.", "mode": "retrieval_only", "sources": evidence}
+        return {"answer": "Free guest mode: evidence retrieval without paid AI generation." if public_render.get() else "LLM generation is disabled because OPENAI_API_KEY is not configured. Retrieved evidence is shown below; no generated answer has been fabricated.", "mode": "retrieval_only", "sources": evidence}
     if not evidence:
         return {"answer": "I could not find supporting passages in the ingested documents. Add the relevant annual report, quarterly filing, or research note and ask again.", "mode": "no_evidence", "sources": []}
     context = "\n\n".join(f"[{i+1}] Source: {item['source']} (chunk {item['chunk']})\n{item['content']}" for i,item in enumerate(evidence))

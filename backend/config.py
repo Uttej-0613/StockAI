@@ -1,9 +1,14 @@
 from functools import lru_cache
+from contextvars import ContextVar
 import os
 from pathlib import Path
 from dotenv import load_dotenv
 
 load_dotenv()
+
+# Hosted requests are explicitly bound by render_app. Local behavior is unchanged.
+public_render: ContextVar[bool] = ContextVar("stockai_public_render", default=False)
+guest_db: ContextVar[Path | None] = ContextVar("stockai_guest_db", default=None)
 
 class Settings:
     app_name: str = "StockAI"

@@ -5,7 +5,8 @@ import logging
 from fastapi import FastAPI, File, HTTPException, UploadFile, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from backend.config import get_settings
+from backend.config import get_settings, public_render
+from starlette.concurrency import run_in_threadpool
 from backend.schemas import ChatRequest, WatchlistRequest
 from backend.services import storage
 from backend.services.market import get_market_snapshot
@@ -24,6 +25,8 @@ app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_cr
 
 @app.middleware("http")
 async def api_key_guard(request: Request, call_next):
+    if public_render.get():
+        return await call_next(request)
     current = get_settings()
     if current.environment == "production" and not current.api_key:
         return JSONResponse(status_code=503, content={"detail": "Service authentication is not configured."})
@@ -62,7 +65,7 @@ def market(symbol: str):
 @app.post("/api/v1/chat")
 def chat(request: ChatRequest):
     snapshot = None
-    if request.symbol:
+    if request.symbol and not public_render.get():
         try:
             snapshot = get_market_snapshot(request.symbol)
         except Exception:
@@ -76,12 +79,12 @@ def chat(request: ChatRequest):
 @app.post("/api/v1/documents/ingest")
 async def ingest_document(file: UploadFile = File(...)):
     filename = Path(file.filename or "document.txt").name
-    limit = get_settings().max_upload_bytes
+    limit = min(get_settings().max_upload_bytes, 5 * 1024 * 1024) if public_render.get() else get_settings().max_upload_bytes
     payload = await file.read(limit + 1)
     if len(payload) > limit:
         raise HTTPException(413, "Maximum upload size exceeded.")
     try:
-        return ingest(filename, payload)
+        return await run_in_threadpool(ingest, filename, payload)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     except Exception as exc:
@@ -98,6 +101,8 @@ def watchlist():
 
 @app.post("/api/v1/watchlist")
 def add_watchlist(request: WatchlistRequest):
+    if public_render.get() and len(storage.get_watchlist()) >= 25:
+        raise HTTPException(429, "Guest watchlist limit: 25 symbols.")
     storage.add_watchlist(request.symbol)
     return watchlist()
 
