@@ -1,0 +1,44 @@
+name: Preview runtime smoke test
+on:
+  push:
+    branches: [deployment-demo]
+    paths:
+      - 'Dockerfile.demo'
+      - 'deployment/**'
+      - '.github/workflows/preview-smoke.yml'
+      - 'backend/**'
+      - 'frontend/**'
+      - 'core/**'
+      - 'src/**'
+      - 'requirements.txt'
+      - 'pyproject.toml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  run-demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build public demo
+        run: docker build -f Dockerfile.demo -t preview-smoke .
+      - name: Start public demo on ephemeral runner
+        run: docker run --rm -d --name preview-smoke -p 127.0.0.1:10000:10000 preview-smoke
+      - name: Verify HTTP startup
+        run: |
+          success=0
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent --show-error --max-time 3 'http://127.0.0.1:10000/api/v1/health' > /tmp/health.txt 2>/dev/null; then success=1; break; fi
+            sleep 2
+          done
+          cat /tmp/health.txt || true
+          test "$success" -eq 1
+          curl --fail --silent --show-error --max-time 10 'http://127.0.0.1:10000/' -o /tmp/index.html
+          test -s /tmp/index.html
+      - name: Container logs
+        if: always()
+        run: docker logs preview-smoke 2>&1 || true
+      - name: Stop demo
+        if: always()
+        run: docker stop preview-smoke 2>/dev/null || true
